@@ -1,0 +1,11 @@
+export function PanelHeader({ title, subtitle, action, onAction }) {
+  return <div className="kp-panel-header"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{action && <button onClick={onAction} className="kp-text-btn">{action} →</button>}</div>;
+}
+export function Info({ label, value }) { return <div className="kp-info"><small>{label}</small><b>{value}</b></div>; }
+export function EmptyState({ title, text }) { return <div className="kp-empty"><div className="kp-empty-icon">▤</div><b>{title}</b><p>{text}</p></div>; }
+export function BookingMini({ booking }) { return <div className="kp-mini-booking"><div className="kp-mini-icon">⌂</div><div className="kp-mini-content"><b>{booking.service}</b><small>{booking.customer} · {booking.id}</small></div><span className="kp-mini-status">{booking.status}</span></div>; }
+export function BookingCard({ booking, onRespond }) {
+  const seconds = Math.max(0, booking.expiresIn);
+  return <article className="kp-booking-card"><div className="kp-booking-card-head"><div><span className="kp-booking-id">{booking.id}</span><span className="kp-new-tag">NEW REQUEST</span></div><div className="kp-countdown"><span>RESPONSE TIME</span><strong>00:{String(seconds).padStart(2, "0")}</strong></div></div><div className="kp-booking-main"><div><h3>{booking.service}</h3><p className="kp-booking-customer">{booking.customer}</p><div className="kp-detail-line">♧ &nbsp; {booking.phone}</div><div className="kp-detail-line">⌖ &nbsp; {booking.address}</div><div className="kp-detail-line">◷ &nbsp; {booking.date}</div></div><div className="kp-booking-price"><small>ESTIMATED AMOUNT</small><strong>{booking.amount}</strong></div></div><div className="kp-booking-actions"><button className="kp-accept-btn" onClick={() => onRespond(booking.id, "accept")}>✓ Accept request</button><button className="kp-reject-btn" onClick={() => onRespond(booking.id, "reject")}>✕ Reject</button></div><p className="kp-booking-hint">Accepting is subject to final assignment confirmation from KaamDaar.</p></article>;
+}
+export function StatCard({ icon, label, value, trend }) { return <div className="kp-stat-card"><div className="kp-stat-top"><span className="kp-stat-icon">{icon}</span><span className="kp-stat-dot">•••</span></div><span className="kp-stat-label">{label}</span><strong>{value}</strong><small>{trend}</small></div>; }

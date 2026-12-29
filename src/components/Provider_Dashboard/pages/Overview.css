@@ -1,0 +1,51 @@
+.kp-availability-panel {
+  margin-bottom: 20px;
+}
+
+.kp-availability-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.kp-availability-header h3 {
+  margin: 0 0 6px;
+}
+
+.kp-availability-header p {
+  margin: 0;
+  color: #777;
+  font-size: 14px;
+}
+
+.kp-availability-toggle {
+  min-width: 120px;
+  padding: 11px 20px;
+  border: none;
+  border-radius: 8px;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+
+.kp-availability-toggle.online {
+  background: #dc3545;
+}
+
+.kp-availability-toggle.offline {
+  background: #198754;
+}
+
+.kp-availability-toggle:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .kp-availability-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

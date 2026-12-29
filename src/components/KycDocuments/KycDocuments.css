@@ -1,0 +1,151 @@
+
+/* KYC Documents Section */
+
+.kp-kyc-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.kp-kyc-section-heading p {
+  margin: 5px 0 0;
+  color: #777;
+  font-size: 13px;
+}
+
+.kp-kyc-document-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+}
+
+.kp-kyc-document-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fff;
+  min-width: 0;
+  transition: box-shadow 0.2s ease;
+}
+
+.kp-kyc-document-card:hover {
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.07);
+}
+
+.kp-kyc-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.kp-kyc-document-icon {
+  font-size: 25px;
+}
+
+.kp-kyc-document-info h4 {
+  margin: 0 0 7px;
+  font-size: 15px;
+  color: #222;
+}
+
+.kp-kyc-filename {
+  margin: 0 0 5px;
+  font-size: 13px;
+  color: #666;
+  overflow-wrap: anywhere;
+}
+
+.kp-kyc-file-type {
+  font-size: 11px;
+  color: #999;
+  margin: 0;
+}
+
+.kp-kyc-preview {
+  margin-top: 14px;
+  height: 155px;
+  background: #f5f6f8;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.kp-kyc-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.kp-kyc-pdf-preview {
+  margin-top: 14px;
+  height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f6f8;
+  border-radius: 8px;
+  color: #555;
+  font-weight: 600;
+}
+
+.kp-kyc-rejection {
+  margin-top: 12px;
+  padding: 10px;
+  background: #fff1f0;
+  border-radius: 7px;
+  color: #b42318;
+  font-size: 12px;
+}
+
+.kp-kyc-rejection p {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.kp-kyc-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid #eee;
+  font-size: 11px;
+  color: #888;
+}
+
+.kp-kyc-view-button {
+  color: #2563eb;
+  font-weight: 600;
+  text-decoration: none;
+  font-size: 12px;
+}
+
+.kp-kyc-view-button:hover {
+  text-decoration: underline;
+}
+
+.kp-kyc-no-url {
+  color: #999;
+}
+
+.kp-kyc-empty {
+  padding: 25px;
+  text-align: center;
+  background: #f8f9fa;
+  border-radius: 10px;
+  color: #777;
+}
+
+@media (max-width: 600px) {
+  .kp-kyc-document-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .kp-kyc-section-heading {
+    align-items: flex-start;
+  }
+}

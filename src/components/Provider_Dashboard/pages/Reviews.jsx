@@ -1,0 +1,2 @@
+import { PanelHeader, EmptyState } from "../components/DashboardCommon";
+export default function Reviews(){ return <section className="kp-panel"><PanelHeader title="Customer reviews" subtitle="Feedback shared by customers after completed services."/><div className="kp-rating-overview"><strong>4.8</strong><div><div className="kp-stars">★★★★★</div><span>Overall provider rating</span></div></div><EmptyState title="No reviews received yet" text="Customer reviews will appear here after completed bookings."/></section>; }

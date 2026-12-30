@@ -6,9 +6,8 @@ import Logo from "../../assets/Kaamdaar_Primary_Logo_400x137.png";
 
 import { API_BASE_URL, apiRequest } from "../../api/api";
 
-// ======================================================
+// ================================
 // CONFIGURATION
-// ======================================================
 
 const OTP_LENGTH = 6;
 const RESEND_SECONDS = 44;
@@ -17,9 +16,8 @@ const VERIFY_OTP_API = `${API_BASE_URL}/auth/otp/verify`;
 
 const REQUEST_OTP_API = `${API_BASE_URL}/auth/otp/request`;
 
-// ======================================================
+// ================================
 // OTP COMPONENT
-// ======================================================
 
 const OTP = () => {
   const navigate = useNavigate();
@@ -27,9 +25,9 @@ const OTP = () => {
 
   const inputRefs = useRef([]);
 
-  // ====================================================
+  // ==============================
   // MOBILE NUMBER AND OTP SESSION
-  // ====================================================
+
 
   const fullMobile =
     location.state?.fullMobile || sessionStorage.getItem("userPhone") || "";
@@ -54,9 +52,9 @@ const OTP = () => {
         }
       : null);
 
-  // ====================================================
+  // ===========================
   // STATES
-  // ====================================================
+
 
   const [otp, setOtp] = useState(Array(OTP_LENGTH).fill(""));
 
@@ -68,9 +66,9 @@ const OTP = () => {
 
   const [seconds, setSeconds] = useState(RESEND_SECONDS);
 
-  // ====================================================
+  // ===========================
   // COUNTDOWN TIMER
-  // ====================================================
+
 
   useEffect(() => {
     if (seconds <= 0) return;
@@ -82,9 +80,9 @@ const OTP = () => {
     return () => clearTimeout(timer);
   }, [seconds]);
 
-  // ====================================================
+  // ===========================
   // INITIAL INPUT FOCUS
-  // ====================================================
+
 
   useEffect(() => {
     if (draft?.mobile) {
@@ -92,9 +90,9 @@ const OTP = () => {
     }
   }, [draft?.mobile]);
 
-  // ====================================================
+  // ===========================
   // VALIDATE LOGIN SESSION
-  // ====================================================
+
 
   useEffect(() => {
     if (!draft?.mobile || !draft?.country_code) {
@@ -108,9 +106,9 @@ const OTP = () => {
     }
   }, [draft?.mobile, draft?.country_code, sessionInfo]);
 
-  // ====================================================
+  // ===========================
   // HANDLE OTP INPUT
-  // ====================================================
+  
 
   const handleChange = (index, value) => {
     const digit = value.replace(/\D/g, "").slice(-1);
@@ -131,9 +129,9 @@ const OTP = () => {
     }
   };
 
-  // ====================================================
+  // ==============================
   // HANDLE KEYBOARD NAVIGATION
-  // ====================================================
+
 
   const handleKeyDown = (index, event) => {
     if (event.key === "Backspace" && !otp[index] && index > 0) {
@@ -149,9 +147,8 @@ const OTP = () => {
     }
   };
 
-  // ====================================================
+  // =========================
   // HANDLE OTP PASTE
-  // ====================================================
 
   const handlePaste = (event) => {
     event.preventDefault();
@@ -178,9 +175,9 @@ const OTP = () => {
     inputRefs.current[nextIndex]?.focus();
   };
 
-  // ====================================================
+  // ======================
   // VERIFY OTP
-  // ====================================================
+  // =====================
 
   const handleVerify = async (event) => {
     event.preventDefault();

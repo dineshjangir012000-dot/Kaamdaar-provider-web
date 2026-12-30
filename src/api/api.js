@@ -10,6 +10,10 @@ export const API_ROUTES = {
   requestOtp: `${API_BASE_URL}/auth/otp/request`,
   verifyOtp: `${API_BASE_URL}/auth/otp/verify`,
   refreshToken: REFRESH_TOKEN_URL,
+
+  logout: `${API_BASE_URL}/auth/logout`,
+  logoutAll: `${API_BASE_URL}/auth/logout-all`,
+
   provider: {
     profile: `${API_BASE_URL}/provider/my-profile`,
     dashboard: `${API_BASE_URL}/provider/dashboard`,
@@ -47,6 +51,9 @@ const clearSession = () => {
 
   window.dispatchEvent(new Event("kaamdaar-auth-change"));
   window.dispatchEvent(new Event("kaamdaar-profile-image-change"));
+
+  // Disconnect any active authenticated socket.
+  window.dispatchEvent(new Event("kaamdaar-auth-cleared"));
 
   // Redirect to login if the user is not already there.
   if (
@@ -113,6 +120,13 @@ export async function refreshAccessToken() {
 
       // Save the newly generated access token.
       localStorage.setItem("accessToken", newAccessToken);
+
+      // Notify Socket.IO that the access token has changed.
+      window.dispatchEvent(
+        new CustomEvent("kaamdaar-access-token-updated", {
+          detail: { accessToken: newAccessToken },
+        }),
+      );
 
       return newAccessToken;
     } catch (error) {
@@ -252,3 +266,13 @@ export async function postAuthJson(url, body = {}, idToken = null) {
     false,
   );
 }
+
+export const logoutCurrentSession = async () => {
+  return apiRequest(
+    API_ROUTES.logout,
+    {
+      method: "POST",
+    },
+    false, // Do not refresh token if logout returns 401.
+  );
+};

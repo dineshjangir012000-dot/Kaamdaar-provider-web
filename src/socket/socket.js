@@ -1,72 +1,113 @@
 import { io } from "socket.io-client";
 import { getAccessToken } from "../api/api.js";
 
-const SOCKET_URL =
-  import.meta.env.VITE_SOCKET_URL || "http://192.168.1.33:4000";
+// ======================================================
+// SOCKET CONFIGURATION
+// ======================================================
 
-let socket = null;
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL;
+
+if (!SOCKET_URL) {
+  console.error("VITE_SOCKET_URL is not configured.");
+}
+
+// ======================================================
+// SOCKET INSTANCE
+// ======================================================
+
+export const socket = io(SOCKET_URL, {
+  autoConnect: false,
+  withCredentials: true,
+
+  // Fetch the latest token whenever Socket.IO connects
+  // or attempts to reconnect.
+  auth: (callback) => {
+    const accessToken = getAccessToken();
+
+    callback({
+      accessToken,
+    });
+  },
+});
+
+// ======================================================
+// CONNECT SOCKET
+// ======================================================
 
 export const connectSocket = () => {
   const accessToken = getAccessToken();
 
   if (!accessToken) {
-    throw new Error("Access token is missing. Cannot connect socket.");
+    console.warn("Socket connection skipped: Access token missing.");
+    return;
   }
 
-  if (socket) {
-    socket.auth = { accessToken };
-    return socket;
+  if (!SOCKET_URL) {
+    console.error("Socket connection skipped: Socket URL missing.");
+    return;
   }
 
-  socket = io(SOCKET_URL, {
-    autoConnect: false,
-    transports: ["websocket"],
-    auth: { accessToken },
-    withCredentials: true,
-    reconnection: true,
-    reconnectionAttempts: 5,
-    reconnectionDelay: 10000,
-  });
+  // Avoid duplicate connection attempts.
+  if (socket.connected || socket.active) {
+    return;
+  }
 
-  console.log("SOCKET INSTANCE CREATED:", SOCKET_URL);
-
-  return socket;
+  socket.connect();
 };
 
-export const getSocket = () => socket;
+// ======================================================
+// DISCONNECT SOCKET
+// ======================================================
 
 export const disconnectSocket = () => {
-  if (!socket) return;
+  if (socket.connected || socket.active) {
+    socket.disconnect();
+  }
+};
 
-  console.log("MANUALLY DISCONNECTING SOCKET");
+// ======================================================
+// ACCESS TOKEN UPDATED
+// ======================================================
+
+// When the API refreshes the access token,
+// reconnect so the backend authenticates the new token.
+
+const handleAccessTokenUpdated = (event) => {
+  const newAccessToken = event.detail?.accessToken;
+
+  if (!newAccessToken) {
+    console.warn("Socket reconnection skipped: Updated token missing.");
+    return;
+  }
+
+  // Only reconnect if the socket is already in use.
+  if (!socket.connected && !socket.active) {
+    return;
+  }
 
   socket.disconnect();
-  socket.removeAllListeners();
-  socket = null;
+  socket.connect();
 };
 
-export const updateSocketAuth = (accessToken) => {
-  if (!accessToken || !socket) return;
+// ======================================================
+// AUTHENTICATION CLEARED
+// ======================================================
 
-  console.log("SOCKET ACCESS TOKEN UPDATED");
+// Disconnect when the API clears the local session.
 
-  socket.auth = { accessToken };
-
-  // Reconnect only if an established connection needs new credentials.
-  if (socket.connected) {
-    socket.disconnect();
-    socket.connect();
-  }
-};
-
-window.addEventListener("kaamdaar-access-token-updated", (event) => {
-  const accessToken = event.detail?.accessToken;
-
-  if (accessToken) {
-    updateSocketAuth(accessToken);
-  }
-});
-
-window.addEventListener("kaamdaar-auth-cleared", () => {
+const handleAuthenticationCleared = () => {
   disconnectSocket();
-});
+};
+
+// ======================================================
+// GLOBAL SOCKET AUTH EVENTS
+// ======================================================
+
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "kaamdaar-access-token-updated",
+    handleAccessTokenUpdated,
+  );
+
+  window.addEventListener("kaamdaar-auth-cleared", handleAuthenticationCleared);
+}

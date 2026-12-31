@@ -2,7 +2,7 @@ const DEFAULT_API_BASE_URL = "http://192.168.1.33:4000/api/v1";
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_URL || DEFAULT_API_BASE_URL
-).replace(/\/$/, "");
+).replace(/\/+$/, "");
 
 export const REFRESH_TOKEN_URL = `${API_BASE_URL}/auth/token/refresh`;
 
@@ -49,13 +49,14 @@ const clearSession = () => {
   localStorage.removeItem("providerUser");
   localStorage.removeItem("profileImage");
 
+  // Notify application components about authentication changes.
   window.dispatchEvent(new Event("kaamdaar-auth-change"));
   window.dispatchEvent(new Event("kaamdaar-profile-image-change"));
 
-  // Disconnect any active authenticated socket.
+  // Socket module listens for this event and disconnects.
   window.dispatchEvent(new Event("kaamdaar-auth-cleared"));
 
-  // Redirect to login if the user is not already there.
+  // Redirect to login.
   if (
     window.location.pathname !== "/login" &&
     window.location.pathname !== "/otp"
@@ -122,9 +123,12 @@ export async function refreshAccessToken() {
       localStorage.setItem("accessToken", newAccessToken);
 
       // Notify Socket.IO that the access token has changed.
+      // The socket module will handle reconnection.
       window.dispatchEvent(
         new CustomEvent("kaamdaar-access-token-updated", {
-          detail: { accessToken: newAccessToken },
+          detail: {
+            accessToken: newAccessToken,
+          },
         }),
       );
 
@@ -132,6 +136,7 @@ export async function refreshAccessToken() {
     } catch (error) {
       console.error("Access token refresh failed:", error);
 
+      // Refresh failure means the current session cannot be continued.
       clearSession();
 
       throw error;
@@ -150,7 +155,6 @@ export async function refreshAccessToken() {
 export async function apiRequest(url, options = {}, retry = true) {
   const { auth = true, headers: customHeaders = {}, ...fetchOptions } = options;
 
-  // Use Headers to handle header names consistently.
   const headers = new Headers(customHeaders);
 
   // ----------------------------------------------------
@@ -166,7 +170,6 @@ export async function apiRequest(url, options = {}, retry = true) {
     !isNativeRequestBody(requestBody)
   ) {
     headers.set("Content-Type", "application/json");
-
     fetchOptions.body = JSON.stringify(requestBody);
   }
 
@@ -198,10 +201,9 @@ export async function apiRequest(url, options = {}, retry = true) {
 
   if (response.status === 401 && auth && retry) {
     try {
-      // Refresh the access token.
       const newToken = await refreshAccessToken();
 
-      // Retry the original request with the new token.
+      // Retry original request using the refreshed token.
       const retryHeaders = new Headers(customHeaders);
 
       retryHeaders.set("Authorization", `Bearer ${newToken}`);
@@ -240,11 +242,11 @@ export async function apiRequest(url, options = {}, retry = true) {
 // AUTHENTICATION API HELPER
 // ======================================================
 
-// Use this helper for APIs that authenticate using an
+// Use this helper for APIs authenticated using an
 // external token, such as a Firebase ID token.
 //
-// Do not attach the application's stored access token
-// or trigger its refresh mechanism for these requests.
+// Do not attach the application's access token or
+// trigger its refresh mechanism for these requests.
 
 export async function postAuthJson(url, body = {}, idToken = null) {
   return apiRequest(
@@ -252,9 +254,6 @@ export async function postAuthJson(url, body = {}, idToken = null) {
     {
       method: "POST",
       body,
-
-      // Keep Firebase authentication separate from
-      // application access-token authentication.
       auth: false,
 
       headers: idToken
@@ -267,12 +266,16 @@ export async function postAuthJson(url, body = {}, idToken = null) {
   );
 }
 
+// ======================================================
+// LOGOUT CURRENT SESSION
+// ======================================================
+
 export const logoutCurrentSession = async () => {
   return apiRequest(
     API_ROUTES.logout,
     {
       method: "POST",
     },
-    false, // Do not refresh token if logout returns 401.
+    false,
   );
 };

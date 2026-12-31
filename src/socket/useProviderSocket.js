@@ -1,136 +1,165 @@
-import { useEffect, useRef, useState } from "react";
-import { connectSocket } from "./socket.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { socket, connectSocket, disconnectSocket } from "./socket.js";
 
 const useProviderSocket = ({
-  enabled = false,
+  enabled = true,
   onBookingOffer,
   onBookingOfferClosed,
+  onBookingOfferAccepted,
 } = {}) => {
   const [isConnected, setIsConnected] = useState(false);
+  const [isReady, setIsReady] = useState(false);
   const [socketError, setSocketError] = useState(null);
 
+  // Keep the latest callbacks without repeatedly registering socket listeners.
   const callbacksRef = useRef({
     onBookingOffer,
     onBookingOfferClosed,
+    onBookingOfferAccepted,
   });
 
   useEffect(() => {
     callbacksRef.current = {
       onBookingOffer,
       onBookingOfferClosed,
+      onBookingOfferAccepted,
     };
-  }, [onBookingOffer, onBookingOfferClosed]);
+  }, [onBookingOffer, onBookingOfferClosed, onBookingOfferAccepted]);
+
+  // Socket connected successfully.
+  const handleConnect = useCallback(() => {
+    console.log("[PROVIDER SOCKET] CONNECTED", {
+      socketId: socket.id,
+      connected: socket.connected,
+    });
+
+    setIsConnected(true);
+    setSocketError(null);
+  }, []);
+
+  // Backend confirms that the provider joined their room.
+  const handleProviderConnected = useCallback((payload) => {
+    console.log("[PROVIDER SOCKET] PROVIDER ROOM CONFIRMED:", payload);
+
+    if (payload?.success) {
+      setIsReady(true);
+    }
+  }, []);
+
+  // Backend sends a new booking offer.
+  const handleBookingOffer = useCallback((payload) => {
+    console.log("[PROVIDER SOCKET] BOOKING OFFER RECEIVED:", {
+      payload,
+      socketId: socket.id,
+      connected: socket.connected,
+    });
+
+    callbacksRef.current.onBookingOffer?.(payload);
+  }, []);
+
+  // Backend closes a booking offer.
+  const handleBookingOfferClosed = useCallback((payload) => {
+    console.log("[PROVIDER SOCKET] BOOKING OFFER CLOSED:", payload);
+
+    callbacksRef.current.onBookingOfferClosed?.(payload);
+  }, []);
+
+  // Another provider has accepted the booking.
+  const handleBookingOfferAccepted = useCallback((payload) => {
+    console.log("[PROVIDER SOCKET] BOOKING OFFER ACCEPTED:", payload);
+
+    callbacksRef.current.onBookingOfferAccepted?.(payload);
+  }, []);
+
+  // Connection error.
+  const handleConnectError = useCallback((error) => {
+    console.error("[PROVIDER SOCKET] CONNECTION ERROR:", error);
+
+    setSocketError(error?.message || "Socket connection failed.");
+    setIsConnected(false);
+    setIsReady(false);
+  }, []);
+
+  // Socket disconnected.
+  const handleDisconnect = useCallback((reason) => {
+    console.warn("[PROVIDER SOCKET] DISCONNECTED:", reason);
+
+    setIsConnected(false);
+    setIsReady(false);
+  }, []);
+
+  // TEMPORARY DIAGNOSTIC:
+  // This logs every event received by the provider browser.
+  const handleAnyEvent = useCallback((eventName, ...args) => {
+    console.log("[PROVIDER SOCKET] EVENT RECEIVED:", {
+      eventName,
+      payload: args,
+      socketId: socket.id,
+      connected: socket.connected,
+    });
+  }, []);
 
   useEffect(() => {
-    console.log("PROVIDER SOCKET EFFECT START:", { enabled });
-
     if (!enabled) {
-      console.log("PROVIDER SOCKET DISABLED");
-
       setIsConnected(false);
+      setIsReady(false);
       setSocketError(null);
+      disconnectSocket();
       return;
     }
 
-    let socket;
+    console.log("[PROVIDER SOCKET] INITIALIZING...");
 
-    try {
-      socket = connectSocket();
-    } catch (error) {
-      console.error("SOCKET INITIALIZATION ERROR:", error);
-
-      setSocketError(error.message);
-      setIsConnected(false);
-      return;
-    }
-
-    const handleConnect = () => {
-      console.log("SOCKET CONNECTED:", {
-        socketId: socket.id,
-        connected: socket.connected,
-      });
-
-      setIsConnected(true);
-      setSocketError(null);
-    };
-
-    const handleDisconnect = (reason) => {
-      console.warn("SOCKET DISCONNECTED:", {
-        reason,
-        socketId: socket.id,
-        connected: socket.connected,
-        active: socket.active,
-      });
-
-      setIsConnected(false);
-    };
-
-    const handleConnectError = (error) => {
-      console.error("SOCKET CONNECTION ERROR:", {
-        message: error.message,
-        data: error.data,
-        active: socket.active,
-        connected: socket.connected,
-      });
-
-      setIsConnected(false);
-      setSocketError(error.message);
-    };
-
-    const handleBookingOffer = (offer) => {
-      callbacksRef.current.onBookingOffer?.(offer);
-    };
-
-    const handleBookingOfferClosed = (offer) => {
-      callbacksRef.current.onBookingOfferClosed?.(offer);
-    };
-
+    // Register listeners before connecting so we don't miss early events.
     socket.on("connect", handleConnect);
-    socket.on("disconnect", handleDisconnect);
+    socket.on("provider:connected", handleProviderConnected);
     socket.on("connect_error", handleConnectError);
+    socket.on("disconnect", handleDisconnect);
+
     socket.on("booking_offer", handleBookingOffer);
     socket.on("booking_offer_closed", handleBookingOfferClosed);
+    socket.on("booking_offer_accepted", handleBookingOfferAccepted);
 
-    console.log("SOCKET STATE BEFORE CONNECT:", {
-      connected: socket.connected,
-      active: socket.active,
-      id: socket.id,
-    });
+    // Diagnostic listener for every incoming event.
+    socket.onAny(handleAnyEvent);
 
     if (socket.connected) {
       handleConnect();
-    } else if (!socket.active) {
-      console.log("SOCKET CONNECT ATTEMPT:", {
-        connected: socket.connected,
-        active: socket.active,
-        id: socket.id,
-      });
-
-      socket.connect();
     } else {
-      console.log("SOCKET RECONNECTION ALREADY ACTIVE");
+      connectSocket();
     }
 
     return () => {
-      console.log("PROVIDER SOCKET EFFECT CLEANUP: Removing listeners", {
-        connected: socket.connected,
-        active: socket.active,
-        id: socket.id,
-      });
+      console.log("[PROVIDER SOCKET] CLEANING UP LISTENERS...");
 
       socket.off("connect", handleConnect);
-      socket.off("disconnect", handleDisconnect);
+      socket.off("provider:connected", handleProviderConnected);
       socket.off("connect_error", handleConnectError);
+      socket.off("disconnect", handleDisconnect);
+
       socket.off("booking_offer", handleBookingOffer);
       socket.off("booking_offer_closed", handleBookingOfferClosed);
+      socket.off("booking_offer_accepted", handleBookingOfferAccepted);
 
-      // Do not disconnect the shared socket here.
-      // React Strict Mode replays effects in development.
+      socket.offAny(handleAnyEvent);
+
+      disconnectSocket();
     };
-  }, [enabled]);
+  }, [
+    enabled,
+    handleConnect,
+    handleProviderConnected,
+    handleConnectError,
+    handleDisconnect,
+    handleBookingOffer,
+    handleBookingOfferClosed,
+    handleBookingOfferAccepted,
+    handleAnyEvent,
+  ]);
 
   return {
     isConnected,
+    isReady,
     socketError,
   };
 };

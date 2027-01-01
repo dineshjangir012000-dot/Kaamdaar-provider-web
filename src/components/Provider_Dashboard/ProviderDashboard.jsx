@@ -5,7 +5,12 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import "./ProviderDashboard.css";
 import Logo from "../../assets/Kaamdaar_Primary_Logo_400x137.png";
 
-import { logoutCurrentSession, getAccessToken } from "../../api/api.js";
+import {
+  API_ROUTES,
+  apiRequest,
+  logoutCurrentSession,
+  getAccessToken,
+} from "../../api/api.js";
 
 import { disconnectSocket } from "../../socket/socket.js";
 import useProviderSocket from "../../socket/useProviderSocket.js";
@@ -21,7 +26,7 @@ const navItems = [
 
 // ===================
 // HELPER FUNCTIONS
-
+// ===================
 
 function readProviderUser() {
   try {
@@ -58,9 +63,43 @@ function getOfferRemainingSeconds(offer) {
   return Math.max(0, Number(offer?.acceptanceWindowSeconds) || 0);
 }
 
+// Normalize backend booking-offer fields for frontend use.
+function normalizeBookingOffer(offer = {}) {
+  const offerId = offer.offerId || offer.offer_id || offer._id;
+  const expiresAt = offer.expiresAt || offer.expires_at;
+
+  const service =
+    offer.service && typeof offer.service === "object" ? offer.service : {};
+
+  return {
+    ...offer,
+
+    offerId: offerId ? String(offerId) : "",
+    id: offerId ? String(offerId) : "",
+
+    expiresAt,
+
+    status: offer.status || offer.offer_status || "PENDING",
+
+    serviceName:
+      offer.serviceName ||
+      service.subservice_name ||
+      service.service_name ||
+      service.category_name ||
+      (typeof offer.service === "string" ? offer.service : "Service request"),
+
+    customerName: offer.customerName || offer.customer?.name || "Customer",
+
+    expiresIn: getOfferRemainingSeconds({
+      ...offer,
+      expiresAt,
+    }),
+  };
+}
+
 // ====================
 // PROVIDER DASHBOARD
-
+// ====================
 
 export default function ProviderDashboard() {
   const navigate = useNavigate();
@@ -68,6 +107,7 @@ export default function ProviderDashboard() {
 
   // --------------------------
   // LOCAL STATES
+  // --------------------------
 
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [toast, setToast] = useState("");
@@ -78,6 +118,7 @@ export default function ProviderDashboard() {
 
   // Live booking offers received from backend Socket.IO.
   const [bookingOffers, setBookingOffers] = useState([]);
+  const [offerActionId, setOfferActionId] = useState(null);
 
   const [providerUser, setProviderUser] = useState(readProviderUser);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -137,27 +178,22 @@ export default function ProviderDashboard() {
     (offer) => {
       console.log("New booking offer received:", offer);
 
-      if (!offer?.offerId) {
+      const newOffer = normalizeBookingOffer(offer);
+
+      if (!newOffer.offerId) {
         console.warn("Invalid booking offer received:", offer);
         return;
       }
 
-      const newOffer = {
-        ...offer,
-        id: offer.offerId,
-        status: "PENDING",
-        expiresIn: getOfferRemainingSeconds(offer),
-      };
-
       // Prevent duplicate offers.
       setBookingOffers((currentOffers) => {
         const existingOffer = currentOffers.some(
-          (item) => item.offerId === offer.offerId,
+          (item) => item.offerId === newOffer.offerId,
         );
 
         if (existingOffer) {
           return currentOffers.map((item) =>
-            item.offerId === offer.offerId
+            item.offerId === newOffer.offerId
               ? {
                   ...item,
                   ...newOffer,
@@ -178,7 +214,9 @@ export default function ProviderDashboard() {
         Notification.permission === "granted"
       ) {
         new Notification("New Kaamdaar Booking Request", {
-          body: `${offer.service || "Service"} request received. Please check your dashboard.`,
+          body: `${
+            newOffer.serviceName || "Service"
+          } request received. Please check your dashboard.`,
         });
       }
     },
@@ -265,11 +303,9 @@ export default function ProviderDashboard() {
     const timer = setInterval(() => {
       setBookingOffers((currentOffers) =>
         currentOffers.map((offer) => {
-          if (offer.status !== "PENDING") {
-            return offer;
-          }
+          if (offer.status !== "PENDING") return offer;
 
-          const remaining = Math.max(0, (Number(offer.expiresIn) || 0) - 1);
+          const remaining = getOfferRemainingSeconds(offer);
 
           return {
             ...offer,
@@ -282,6 +318,156 @@ export default function ProviderDashboard() {
 
     return () => clearInterval(timer);
   }, []);
+
+  // ======================================================
+  // FETCH EXISTING PENDING BOOKING OFFERS
+  // ======================================================
+
+  const fetchBookingOffers = useCallback(async (signal) => {
+    try {
+      const response = await apiRequest(API_ROUTES.provider.bookingOffers, {
+        method: "GET",
+        signal,
+      });
+
+      const rows = Array.isArray(response?.data)
+        ? response.data
+        : Array.isArray(response?.data?.offers)
+          ? response.data.offers
+          : [];
+
+          console.log("Response of the get provider booking Offer's", rows);
+
+      const incoming = rows
+        .map(normalizeBookingOffer)
+        .filter((offer) => offer.offerId)
+        .map((offer) => ({
+          ...offer,
+          status: getOfferRemainingSeconds(offer) > 0 ? "PENDING" : "EXPIRED",
+        }));
+
+      setBookingOffers((current) => {
+        // Preserve socket offers that may arrive while this GET is in flight.
+        const merged = new Map(current.map((offer) => [offer.offerId, offer]));
+
+        incoming.forEach((offer) => {
+          merged.set(offer.offerId, offer);
+        });
+
+        return [...merged.values()];
+      });
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        console.error("Unable to fetch booking offers:", error);
+
+        setToast(error.message || "Unable to load booking offers.");
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetchBookingOffers(controller.signal);
+
+    return () => controller.abort();
+  }, [fetchBookingOffers]);
+
+  // ======================================================
+  // ACCEPT / REJECT BOOKING OFFER
+  // ======================================================
+
+  const respondToBookingOffer = useCallback(
+    async (offerId, decision) => {
+      if (!offerId || offerActionId) return;
+
+      const selected = bookingOffers.find((offer) => offer.offerId === offerId);
+
+      if (!selected || selected.status !== "PENDING") return;
+
+      setOfferActionId(offerId);
+
+      try {
+        const endpoint =
+          decision === "accept"
+            ? API_ROUTES.provider.acceptBookingOffer(offerId)
+            : API_ROUTES.provider.rejectBookingOffer(offerId);
+
+        const response = await apiRequest(endpoint, {
+          method: "PATCH",
+          ...(decision === "reject" ? { body: {} } : {}),
+        });
+
+        setBookingOffers((current) =>
+          current.map((offer) =>
+            offer.offerId === offerId
+              ? {
+                  ...offer,
+                  status: decision === "accept" ? "ACCEPTED" : "REJECTED",
+                  expiresIn: 0,
+                }
+              : offer,
+          ),
+        );
+
+        setToast(
+          response.message ||
+            (decision === "accept"
+              ? "Booking accepted successfully."
+              : "Booking offer rejected."),
+        );
+
+        if (decision === "accept" && response.data) {
+          window.dispatchEvent(
+            new CustomEvent("kaamdaar-provider-availability-updated", {
+              detail: {
+                isOnline: response.data.is_online,
+                isAcceptingBookings: response.data.is_accepting_bookings,
+              },
+            }),
+          );
+        }
+      } catch (error) {
+        console.error(`Unable to ${decision} booking offer:`, error);
+
+        setToast(error.message || `Unable to ${decision} booking offer.`);
+
+        if (
+          [
+            "OFFER_EXPIRED",
+            "OFFER_NO_LONGER_AVAILABLE",
+            "BOOKING_NO_LONGER_AVAILABLE",
+            "OFFER_ALREADY_RESPONDED",
+          ].includes(error.code)
+        ) {
+          setBookingOffers((current) =>
+            current.map((offer) =>
+              offer.offerId === offerId
+                ? {
+                    ...offer,
+                    status: "CLOSED",
+                    expiresIn: 0,
+                  }
+                : offer,
+            ),
+          );
+        }
+      } finally {
+        setOfferActionId(null);
+      }
+    },
+    [bookingOffers, offerActionId],
+  );
+
+  const acceptBookingOffer = useCallback(
+    (offerId) => respondToBookingOffer(offerId, "accept"),
+    [respondToBookingOffer],
+  );
+
+  const rejectBookingOffer = useCallback(
+    (offerId) => respondToBookingOffer(offerId, "reject"),
+    [respondToBookingOffer],
+  );
 
   // ======================================================
   // EXISTING DEMO BOOKING COUNTDOWN
@@ -434,9 +620,7 @@ export default function ProviderDashboard() {
 
       // Notify application components.
       window.dispatchEvent(new Event("kaamdaar-auth-change"));
-
       window.dispatchEvent(new Event("kaamdaar-profile-image-change"));
-
       window.dispatchEvent(new Event("kaamdaar-auth-cleared"));
 
       navigate("/login", { replace: true });
@@ -453,8 +637,11 @@ export default function ProviderDashboard() {
       missedBookings,
       topups,
 
-      // Live booking offers.
+      // Live booking offers and response actions.
       bookingOffers,
+      acceptBookingOffer,
+      rejectBookingOffer,
+      offerActionId,
 
       // Socket connection information.
       isSocketConnected: isConnected,
@@ -473,6 +660,9 @@ export default function ProviderDashboard() {
       missedBookings,
       topups,
       bookingOffers,
+      acceptBookingOffer,
+      rejectBookingOffer,
+      offerActionId,
       isConnected,
       isReady,
       socketError,
@@ -483,6 +673,7 @@ export default function ProviderDashboard() {
 
   // ======================================================
   // DASHBOARD UI
+  // ======================================================
 
   return (
     <div className="kp-shell">

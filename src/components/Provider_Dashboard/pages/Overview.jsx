@@ -13,7 +13,10 @@ import { API_ROUTES, apiRequest, getAccessToken } from "../../../api/api.js";
 
 const PROVIDER_DASHBOARD_API = API_ROUTES.provider.dashboard;
 
-// Browser GPS helper
+// ======================================================
+// BROWSER LOCATION HELPER
+// ======================================================
+
 const getCurrentBrowserLocation = () => {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
@@ -27,7 +30,6 @@ const getCurrentBrowserLocation = () => {
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
         });
-
       },
       (error) => {
         reject(
@@ -49,16 +51,25 @@ const getCurrentBrowserLocation = () => {
   });
 };
 
+// ======================================================
+// AVAILABILITY HELPERS
+// ======================================================
+
 // Convert backend availability response into frontend state.
 // Supports both camelCase and snake_case response fields.
+
 const getAvailabilityState = (data = {}) => ({
   isOnline: Boolean(data.isOnline ?? data.is_online),
+
   isAcceptingBookings: Boolean(
     data.isAcceptingBookings ?? data.is_accepting_bookings,
   ),
 });
 
-// Complete Go Online API flow
+// ======================================================
+// GO ONLINE API FLOW
+// ======================================================
+
 const goProviderOnline = async () => {
   const accessToken = getAccessToken();
 
@@ -66,18 +77,23 @@ const goProviderOnline = async () => {
     throw new Error("Authentication required. Please login again.");
   }
 
-  // STEP 1: Get current browser GPS location
+  // STEP 1: Get current browser GPS location.
+
   const location = await getCurrentBrowserLocation();
+
   console.log("location", location);
 
-  // STEP 2: Update provider location and H3 index
+  // STEP 2: Update provider location and H3 index.
+
   const locationResponse = await apiRequest(
     API_ROUTES.provider.updateLocation,
     {
       method: "PATCH",
+
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
+
       body: location,
     },
   );
@@ -91,14 +107,17 @@ const goProviderOnline = async () => {
     );
   }
 
-  // STEP 3: Activate provider availability
+  // STEP 3: Activate provider availability.
+
   const availabilityResponse = await apiRequest(
     API_ROUTES.provider.availability,
     {
       method: "PATCH",
+
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
+
       body: {
         is_online: true,
       },
@@ -118,6 +137,10 @@ const goProviderOnline = async () => {
 
   return availabilityResponse.data;
 };
+
+// ======================================================
+// FORMATTING HELPERS
+// ======================================================
 
 function formatCurrency(amount = 0, currency = "INR") {
   return new Intl.NumberFormat("en-IN", {
@@ -161,6 +184,10 @@ function getInitials(name = "") {
   ).toUpperCase();
 }
 
+// ======================================================
+// STATUS BADGE
+// ======================================================
+
 function StatusBadge({ status }) {
   const normalized = String(status || "UNKNOWN").toUpperCase();
 
@@ -177,19 +204,79 @@ function StatusBadge({ status }) {
   );
 }
 
+// ======================================================
+// ACTIVITY CARD
+// ======================================================
+
+function getDisplayText(value, fallback = "") {
+  if (value === null || value === undefined) {
+    return fallback;
+  }
+
+  if (typeof value === "string" || typeof value === "number") {
+    return String(value);
+  }
+
+  if (typeof value === "object" && !Array.isArray(value)) {
+    return (
+      getDisplayText(value.name) ||
+      getDisplayText(value.serviceName) ||
+      getDisplayText(value.service_name) ||
+      getDisplayText(value.title) ||
+      fallback
+    );
+  }
+
+  return fallback;
+}
+
+function getActivityServiceTitle(item) {
+  const service = item.service;
+
+  // Handle service as an object.
+  if (service && typeof service === "object" && !Array.isArray(service)) {
+    const serviceName =
+      getDisplayText(service.name) ||
+      getDisplayText(service.serviceName) ||
+      getDisplayText(service.service_name);
+
+    const subServiceName = getDisplayText(service.subService);
+
+    if (serviceName && subServiceName) {
+      return `${serviceName} - ${subServiceName}`;
+    }
+
+    if (serviceName || subServiceName) {
+      return serviceName || subServiceName;
+    }
+
+    const categoryName = getDisplayText(service.category);
+
+    if (categoryName) {
+      return categoryName;
+    }
+  }
+
+  // Handle service as a string or other supported fields.
+  return (
+    getDisplayText(item.serviceName) ||
+    getDisplayText(item.service_name) ||
+    getDisplayText(service) ||
+    getDisplayText(item.bookingNumber) ||
+    getDisplayText(item.booking_number) ||
+    "Service request"
+  );
+}
+
 function ActivityCard({ item }) {
-  const title =
-    item.serviceName ||
-    item.service_name ||
-    item.service ||
-    item.bookingNumber ||
-    item.booking_number ||
-    "Service request";
+  const title = getActivityServiceTitle(item);
 
   const customer =
-    item.customerName || item.customer_name || item.customer?.name;
+    getDisplayText(item.customerName) ||
+    getDisplayText(item.customer_name) ||
+    getDisplayText(item.customer?.name);
 
-  const status = item.status || item.bookingStatus;
+  const status = getDisplayText(item.status || item.bookingStatus);
 
   const date =
     item.scheduledAt ||
@@ -213,20 +300,194 @@ function ActivityCard({ item }) {
   );
 }
 
+// ======================================================
+// BOOKING OFFER CARD
+// ======================================================
+
+function BookingOfferCard({ offer, onAccept, onReject, actionLoading }) {
+  const service = offer.service || {};
+  const address = offer.address || {};
+
+  const serviceTitle =
+    offer.serviceName ||
+    service.subservice_name ||
+    service.service_name ||
+    service.category_name ||
+    "Service request";
+
+  const addressText = [
+    address.address_line1,
+    address.address_line2,
+    address.landmark,
+    address.city,
+    address.state,
+    address.postal_code,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const amount =
+    offer.provider_earning ?? Number(offer.provider_earning_paise) / 100;
+
+  const currency = offer.currency || "INR";
+
+  const remaining = Math.max(0, Number(offer.expiresIn) || 0);
+
+  const busy = actionLoading === offer.offerId;
+
+  return (
+    <article
+      key={offer.offerId}
+      className="kp-dashboard-activity-card"
+      style={{
+        display: "block",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          gap: "12px",
+          flexWrap: "wrap",
+        }}
+      >
+        <div className="kp-dashboard-activity-info">
+          <h4>{serviceTitle}</h4>
+
+          <p>
+            Customer: {offer.customerName || offer.customer?.name || "Customer"}
+          </p>
+
+          {offer.booking_number && <p>Booking: {offer.booking_number}</p>}
+
+          {addressText && <p>Location: {addressText}</p>}
+
+          {offer.distance_km !== undefined && (
+            <p>Distance: {offer.distance_km} km</p>
+          )}
+
+          {offer.booking_type && (
+            <p>Type: {String(offer.booking_type).replaceAll("_", " ")}</p>
+          )}
+
+          {offer.scheduled_at && (
+            <p>Scheduled: {formatDate(offer.scheduled_at)}</p>
+          )}
+
+          {offer.special_instructions && (
+            <p>Instructions: {offer.special_instructions}</p>
+          )}
+        </div>
+
+        <div style={{ textAlign: "right" }}>
+          <strong>
+            {Number.isFinite(Number(amount))
+              ? formatCurrency(amount, currency)
+              : "Earning unavailable"}
+          </strong>
+
+          <p
+            style={{
+              marginTop: "6px",
+              fontWeight: 600,
+              color: remaining <= 15 ? "#b42318" : "inherit",
+            }}
+          >
+            {remaining > 0 ? `${remaining}s remaining` : "Expired"}
+          </p>
+        </div>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: "10px",
+          marginTop: "14px",
+          flexWrap: "wrap",
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => onAccept?.(offer.offerId)}
+          disabled={Boolean(actionLoading) || remaining <= 0}
+        >
+          {busy ? "Processing..." : "Accept booking"}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onReject?.(offer.offerId)}
+          disabled={Boolean(actionLoading) || remaining <= 0}
+        >
+          Reject offer
+        </button>
+      </div>
+    </article>
+  );
+}
+
+// =======================
+// PROVIDER OVERVIEW
+
 export default function Overview() {
-  const { navigatePage } = useOutletContext();
+  const {
+    bookingOffers = [],
+    acceptBookingOffer,
+    rejectBookingOffer,
+    offerActionId,
+    navigatePage,
+  } = useOutletContext();
 
   const [dashboard, setDashboard] = useState(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Provider availability state
+  // Provider availability state.
+
   const [isOnline, setIsOnline] = useState(false);
+
   const [isAcceptingBookings, setIsAcceptingBookings] = useState(false);
+
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
+
   const [availabilityError, setAvailabilityError] = useState("");
 
-  // Fetch authenticated provider dashboard
+  // ======================================================
+  // SYNC AVAILABILITY AFTER BOOKING ACCEPTANCE
+  // ======================================================
+
+  useEffect(() => {
+    const handleAvailabilityUpdate = (event) => {
+      const next = event.detail || {};
+
+      if (typeof next.isOnline === "boolean") {
+        setIsOnline(next.isOnline);
+      }
+
+      if (typeof next.isAcceptingBookings === "boolean") {
+        setIsAcceptingBookings(next.isAcceptingBookings);
+      }
+    };
+
+    window.addEventListener(
+      "kaamdaar-provider-availability-updated",
+      handleAvailabilityUpdate,
+    );
+
+    return () => {
+      window.removeEventListener(
+        "kaamdaar-provider-availability-updated",
+        handleAvailabilityUpdate,
+      );
+    };
+  }, []);
+
+  // ======================================================
+  // FETCH AUTHENTICATED PROVIDER DASHBOARD
+  // ======================================================
+
   const fetchDashboard = useCallback(async (signal) => {
     setLoading(true);
     setError("");
@@ -240,9 +501,11 @@ export default function Overview() {
 
       const response = await apiRequest(PROVIDER_DASHBOARD_API, {
         method: "GET",
+
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },
+
         signal,
       });
 
@@ -254,11 +517,13 @@ export default function Overview() {
 
       // Restore availability from backend.
       // Do not automatically make the provider online.
+
       const backendAvailability = getAvailabilityState(
         response.data.availability || {},
       );
 
       setIsOnline(backendAvailability.isOnline);
+
       setIsAcceptingBookings(backendAvailability.isAcceptingBookings);
     } catch (err) {
       if (err.name !== "AbortError") {
@@ -281,13 +546,20 @@ export default function Overview() {
     return () => controller.abort();
   }, [fetchDashboard]);
 
-  // Retry dashboard API
+  // ======================================================
+  // RETRY DASHBOARD API
+  // ======================================================
+
   const handleRetry = () => {
     const controller = new AbortController();
+
     fetchDashboard(controller.signal);
   };
 
-  // Handle Go Online / Go Offline
+  // ======================================================
+  // HANDLE GO ONLINE / GO OFFLINE
+  // ======================================================
+
   const handleAvailabilityToggle = async () => {
     if (availabilityLoading) return;
 
@@ -299,12 +571,14 @@ export default function Overview() {
 
       if (!isOnline) {
         // GO ONLINE:
-        // 1. Get GPS location
-        // 2. Update location and H3 index
-        // 3. Activate availability
+        // 1. Get GPS location.
+        // 2. Update location and H3 index.
+        // 3. Activate availability.
+
         availabilityData = await goProviderOnline();
       } else {
-        // GO OFFLINE:
+        // GO OFFLINE.
+
         const accessToken = getAccessToken();
 
         if (!accessToken) {
@@ -313,9 +587,11 @@ export default function Overview() {
 
         const response = await apiRequest(API_ROUTES.provider.availability, {
           method: "PATCH",
+
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
+
           body: {
             is_online: false,
           },
@@ -335,20 +611,26 @@ export default function Overview() {
       }
 
       // Always use the actual state returned by backend.
+
       const updatedAvailability = getAvailabilityState(availabilityData);
 
       setIsOnline(updatedAvailability.isOnline);
+
       setIsAcceptingBookings(updatedAvailability.isAcceptingBookings);
 
       // Keep dashboard availability in sync too.
+
       setDashboard((previousDashboard) => {
         if (!previousDashboard) return previousDashboard;
 
         return {
           ...previousDashboard,
+
           availability: {
             ...previousDashboard.availability,
+
             isOnline: updatedAvailability.isOnline,
+
             isAcceptingBookings: updatedAvailability.isAcceptingBookings,
           },
         };
@@ -364,6 +646,10 @@ export default function Overview() {
     }
   };
 
+  // ======================================================
+  // LOADING STATE
+  // ======================================================
+
   if (loading && !dashboard) {
     return (
       <section className="kp-panel">
@@ -378,6 +664,10 @@ export default function Overview() {
       </section>
     );
   }
+
+  // ======================================================
+  // ERROR STATE
+  // ======================================================
 
   if (error && !dashboard) {
     return (
@@ -398,10 +688,18 @@ export default function Overview() {
     );
   }
 
+  // ======================================================
+  // DASHBOARD DATA
+  // ======================================================
+
   const provider = dashboard?.provider || {};
+
   const availability = dashboard?.availability || {};
+
   const today = dashboard?.today || {};
+
   const rating = dashboard?.rating || {};
+
   const wallet = dashboard?.wallet || {};
 
   const newRequests = Array.isArray(dashboard?.newRequests)
@@ -423,9 +721,20 @@ export default function Overview() {
 
   const providerName = provider.name || "Provider";
 
+  const pendingBookingOffers = bookingOffers.filter(
+    (offer) => offer.status === "PENDING",
+  );
+
+  // ======================================================
+  // OVERVIEW UI
+  // ======================================================
+
   return (
     <>
-      {/* Provider Availability Toggle */}
+      {/* ==================================================
+          PROVIDER AVAILABILITY TOGGLE
+      ================================================== */}
+
       <section className="kp-panel kp-availability-panel">
         <div className="kp-availability-header">
           <div>
@@ -464,7 +773,52 @@ export default function Overview() {
         )}
       </section>
 
-      {/* Dashboard Statistics */}
+      {/* ==================================================
+          LIVE BOOKING OFFERS
+      ================================================== */}
+
+      <section
+        className="kp-panel"
+        style={{
+          marginBottom: "20px",
+        }}
+      >
+        <PanelHeader
+          title="Live booking offers"
+          subtitle="Respond before the offer expires. The first provider to accept gets the booking."
+          action="View all"
+          onAction={() => navigatePage("bookings")}
+        />
+
+        {pendingBookingOffers.length > 0 ? (
+          <div
+            style={{
+              display: "grid",
+              gap: "14px",
+            }}
+          >
+            {pendingBookingOffers.map((offer) => (
+              <BookingOfferCard
+                key={offer.offerId}
+                offer={offer}
+                onAccept={acceptBookingOffer}
+                onReject={rejectBookingOffer}
+                actionLoading={offerActionId}
+              />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No active booking offers"
+            text="New offers will appear here as soon as matching finds an eligible booking for you."
+          />
+        )}
+      </section>
+
+      {/* ==================================================
+          DASHBOARD STATISTICS
+      ================================================== */}
+
       <section className="kp-stats-grid">
         <StatCard
           icon="₹"
@@ -495,8 +849,15 @@ export default function Overview() {
         />
       </section>
 
+      {/* ==================================================
+          OVERVIEW GRID
+      ================================================== */}
+
       <section className="kp-overview-grid">
-        {/* New Booking Requests */}
+        {/* ================================================
+            NEW BOOKING REQUESTS
+        ================================================ */}
+
         <div className="kp-panel">
           <PanelHeader
             title="New booking requests"
@@ -518,7 +879,10 @@ export default function Overview() {
           )}
         </div>
 
-        {/* Ongoing Jobs */}
+        {/* ================================================
+            ONGOING JOBS
+        ================================================ */}
+
         <div className="kp-panel">
           <PanelHeader
             title="Ongoing jobs"
@@ -540,7 +904,10 @@ export default function Overview() {
           )}
         </div>
 
-        {/* Provider Information */}
+        {/* ================================================
+            PROVIDER INFORMATION
+        ================================================ */}
+
         <div className="kp-panel">
           <PanelHeader
             title="Provider profile"
@@ -593,7 +960,10 @@ export default function Overview() {
           </div>
         </div>
 
-        {/* Availability and Wallet */}
+        {/* ================================================
+            AVAILABILITY AND WALLET
+        ================================================ */}
+
         <div className="kp-panel">
           <PanelHeader title="Account overview" />
 
@@ -631,6 +1001,10 @@ export default function Overview() {
           </div>
         </div>
       </section>
+
+      {/* ==================================================
+          FOOTNOTE
+      ================================================== */}
 
       <div className="kp-footnote">
         ⓘ &nbsp; Dashboard information is fetched from your registered provider

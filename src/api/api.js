@@ -19,6 +19,14 @@ export const API_ROUTES = {
     dashboard: `${API_BASE_URL}/provider/dashboard`,
     availability: `${API_BASE_URL}/provider/availability`,
     updateLocation: `${API_BASE_URL}/provider/updateProviderLocation`,
+
+    bookingOffers: `${API_BASE_URL}/provider/booking-offers`,
+
+    acceptBookingOffer: (offerId) =>
+      `${API_BASE_URL}/provider/booking-offers/${offerId}/accept`,
+
+    rejectBookingOffer: (offerId) =>
+      `${API_BASE_URL}/provider/booking-offers/${offerId}/reject`,
   },
 };
 
@@ -228,11 +236,16 @@ export async function apiRequest(url, options = {}, retry = true) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok || data.success === false) {
-    throw new Error(
+    const error = new Error(
       data.message ||
         data.error?.message ||
         `API request failed (${response.status})`,
     );
+
+    error.code = data.code;
+    error.status = response.status;
+
+    throw error;
   }
 
   return data;
